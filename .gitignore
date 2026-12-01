@@ -15,6 +15,7 @@ logs.txt
 # coverage
 coverage/*
 coverage.json
+
 # Foundry
 out-forge
 cache-forge
