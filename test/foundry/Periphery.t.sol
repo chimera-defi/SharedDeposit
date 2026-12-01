@@ -227,18 +227,34 @@ contract PeripheryTest is Stack {
     assertEq(address(helper).balance, held);
   }
 
-  function test_prop_helperHoldsNoSgEthAllowanceAbuse(address caller, address to, uint256 amt) public {
-    // sgETH held by nobody on the helper; nobody can use the helper's max approval to move user funds
+  /// @dev the helper's sgETH approval goes only to the minter, and a deposit leaves the helper holding nothing.
+  function test_prop_helperApprovesOnlyMinterAndKeepsNothing(address caller, address other, uint256 amt) public {
     caller = _user(caller);
-    to = _user(to);
+    other = _user(other);
+    vm.assume(other != caller);
     amt = bound(amt, 1, 50 ether);
     vm.deal(caller, amt);
     vm.prank(caller);
     helper.depositWithEvents{value: amt}(address(0), address(0), bytes32(0));
-    vm.prank(caller);
-    vm.expectRevert(bytes("ERC20: insufficient allowance"));
-    sgETH.transferFrom(caller, to, amt); // helper approval is irrelevant: caller never approved anyone
+    assertEq(sgETH.allowance(address(helper), address(minter)), type(uint256).max);
+    assertEq(sgETH.allowance(address(helper), other), 0);
     assertEq(wsg.balanceOf(caller), amt);
+    _assertNothingStuck(address(helper));
+  }
+
+  /// @dev amounts whose sum overflows revert; nothing is minted.
+  function test_prop_helperSumOverflowReverts(uint256 a0) public {
+    a0 = bound(a0, 1, type(uint256).max);
+    address[] memory addrs = new address[](2);
+    uint256[] memory amts = new uint256[](2);
+    bytes32[] memory data = new bytes32[](2);
+    addrs[0] = makeAddr("r0");
+    addrs[1] = makeAddr("r1");
+    amts[0] = a0;
+    amts[1] = type(uint256).max - a0 + 1;
+    vm.expectRevert(stdError.arithmeticError);
+    helper.depositMultipleWithReferral(addrs, amts, address(0), address(0), data);
+    assertEq(minter.curValidatorShares(), 0);
   }
 }
 
