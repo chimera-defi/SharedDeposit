@@ -291,12 +291,13 @@ contract WithdrawalQueueERC4626Test is WQProps {
     _deployERC4626();
   }
 
-  function test_requestMovesSharesAndRecordsAssets() public {
+  function test_requestMovesAndRecordsShares() public {
     uint256 sh = fund(alice, 10 ether);
     request(alice, sh);
     assertEq(token().balanceOf(address(q)), sh);
-    assertEq(q.redeemRequests(alice), 10 ether);
-    assertEq(q.pendingTotal(), 10 ether);
+    assertEq(q.redeemRequests(alice), sh);
+    assertEq(q.pendingTotal(), sh);
+    assertEq(q.pendingRedeemRequest(alice), 10 ether);
   }
 
   function test_redeemPaysEthAndBurnsShares() public {
@@ -318,7 +319,8 @@ contract WithdrawalQueueFixedTest is WQProps {
   function test_fixedPricePaysFromQueueBalance() public {
     uint256 sh = fund(alice, 8 ether);
     request(alice, sh);
-    assertEq(q.redeemRequests(alice), 10 ether);
+    assertEq(q.redeemRequests(alice), sh); // requests are held in shares
+    assertEq(q.pendingRedeemRequest(alice), 10 ether); // and reported in assets
     roll(EPOCH);
     vm.prank(alice);
     q.redeem(sh, sink, alice);
