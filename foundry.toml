@@ -1,0 +1,30 @@
+# Foundry is used only for fuzz and invariant tests (test/foundry). Hardhat stays the build and deploy tool.
+[profile.default]
+src = "contracts/v2"
+test = "test/foundry"
+out = "out-forge"
+cache_path = "cache-forge"
+libs = ["node_modules"]
+remappings = [
+  "@openzeppelin/=node_modules/@openzeppelin/",
+  "solmate/=node_modules/solmate/",
+  "forge-std/=node_modules/forge-std/src/",
+]
+solc_version = "0.8.20"
+optimizer = true
+optimizer_runs = 200
+
+[fuzz]
+runs = 512
+
+[invariant]
+runs = 128
+depth = 64
+fail_on_revert = false
+
+[profile.ci.fuzz]
+runs = 256
+
+[profile.ci.invariant]
+runs = 64
+depth = 64
