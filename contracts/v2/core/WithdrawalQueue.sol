@@ -3,6 +3,7 @@ pragma solidity ^0.8.20;
 
 import {IERC4626} from "@openzeppelin/contracts/interfaces/IERC4626.sol";
 import {IERC20} from "@openzeppelin/contracts/interfaces/IERC20.sol";
+import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 
 import {AccessControl} from "@openzeppelin/contracts/access/AccessControl.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/security/ReentrancyGuard.sol";
@@ -31,9 +32,14 @@ import {SharedDepositMinterV2} from "./SharedDepositMinterV2.sol";
  * user calls setOperator(admin OR protocol provided keeper, true)
  * admin can now call redeem on the users behalf if needed after epoch
  * user calls redeem(user, user, userShares) after waiting for epoch
+ * Accounting:
+ * Requests are tracked in underlying shares per requester. Assets are computed from shares at
+ * redeem time, so a requester keeps the vault's yield (or loss) on queued shares until they exit,
+ * and can always cancel back exactly the shares they queued.
  * Caveats:
- * If the user requests another redemption, before fulfillment,
- * this resets the epoch length clock for their request
+ * If the requester queues another redemption before fulfillment,
+ * this resets the epoch length clock for all of their queued shares.
+ * Only the requester or its operator can add to its queue, so others cannot reset that clock.
  * Basic upgrade path:
  * 1. Call togglePause(1), this disables the requestRedeem fn so no new requests
  * 2. Deploy new contract, direct users to it
@@ -42,6 +48,7 @@ import {SharedDepositMinterV2} from "./SharedDepositMinterV2.sol";
  */
 contract WithdrawalQueue is AccessControl, ReentrancyGuard, GranularPause, FIFOQueue, OperatorSettable {
     using Address for address payable;
+    using SafeERC20 for IERC20;
 
     struct Request {
         address requester;
@@ -52,7 +59,7 @@ contract WithdrawalQueue is AccessControl, ReentrancyGuard, GranularPause, FIFOQ
     address public immutable UNDERLYING; // WSGETH or VETH2 token address
     uint256 public immutable VIRTUAL_PRICE; // 0 = use ERC4626 mode, non-zero = use fixed price mode
 
-    uint256 internal totalPendingRequest;
+    uint256 internal totalPendingRequest; // in underlying shares
     uint256 internal requestsCreated;
     uint256 internal requestsFulfilled;
     uint256 public totalAssetsOut;
@@ -60,7 +67,7 @@ contract WithdrawalQueue is AccessControl, ReentrancyGuard, GranularPause, FIFOQ
     bytes32 public constant GOV = keccak256("GOV"); // Governance for settings - normally timelock controlled by multisig
 
     mapping(uint256 => Request) internal requests;
-    mapping(address => uint256) public redeemRequests;
+    mapping(address => uint256) public redeemRequests; // requester => queued underlying shares
 
     event RedeemRequest(
         address indexed requester,
@@ -110,6 +117,8 @@ contract WithdrawalQueue is AccessControl, ReentrancyGuard, GranularPause, FIFOQ
     /// @param shares The number of shares to redeem.
     /// @param requester The address requesting the redemption.
     /// @param owner The owner of the vault being redeemed from.
+    /// @dev msg.sender must be the owner or its operator, and also the requester or its operator,
+    ///      because queueing restarts the requester's epoch clock.
 
     /// @return requestId The unique ID assigned to this redemption request.
     function requestRedeem(
@@ -120,18 +129,22 @@ contract WithdrawalQueue is AccessControl, ReentrancyGuard, GranularPause, FIFOQ
         if (shares == 0) {
             revert Errors.InvalidAmount();
         }
-        IERC20(UNDERLYING).transferFrom(owner, address(this), shares); // asset here is the Vault underlying asset
+        if (requester == address(0)) {
+            revert Errors.ZeroAddress();
+        }
+        if (requester != msg.sender && !isOperator[requester][msg.sender]) {
+            revert Errors.PermissionDenied();
+        }
+        IERC20(UNDERLYING).safeTransferFrom(owner, address(this), shares); // asset here is the Vault underlying asset
 
         requestId = requestsCreated++;
         requests[requestId] = Request({requester: requester, shares: shares});
-        // use assets for tracking
-        uint256 assets = _convertSharesToAssets(shares);
 
-        _stakeForWithdrawal(owner, assets);
-        totalPendingRequest += assets;
-        redeemRequests[requester] += assets; // underflow would revert if not enough claimable shares
+        _stakeForWithdrawal(requester, shares);
+        totalPendingRequest += shares;
+        redeemRequests[requester] += shares;
 
-        emit RedeemRequest(requester, owner, requestId, msg.sender, assets);
+        emit RedeemRequest(requester, owner, requestId, msg.sender, _convertSharesToAssets(shares));
     }
 
     /// @notice Allows a user to redeem their vault shares.
@@ -153,24 +166,19 @@ contract WithdrawalQueue is AccessControl, ReentrancyGuard, GranularPause, FIFOQ
             revert Errors.ZeroAddress();
         }
 
-        assets = _convertSharesToAssets(shares);
+        if (shares > redeemRequests[requester]) {
+            revert Errors.InvalidAmount();
+        }
+        _verifyEpochHasElapsed(requester);
 
-        // Verify that the requester has sufficient claimable redemption request and epoch has elapsed
-        uint256 claimable = claimableRedeemRequest(requester);
-        if (claimable < assets) {
-            // If not claimable, check if epoch has elapsed and sufficient balance exists
-            _checkWithdraw(requester, totalBalance(), assets);
-            // If check passes but claimable is still insufficient, revert
-            // This can happen if balance is insufficient even after epoch elapsed
-            if (totalBalance() < assets) {
-                revert Errors.InsufficientBalance();
-            }
+        assets = _convertSharesToAssets(shares);
+        if (totalBalance() < assets) {
+            revert Errors.InsufficientBalance();
         }
 
-        _withdraw(requester, assets);
-        // Treat everything as claimableRedeemRequest and validate here if there's adequate funds
-        redeemRequests[requester] -= assets; // underflow would revert if not enough claimable shares
-        totalPendingRequest -= assets;
+        _withdraw(requester, shares);
+        redeemRequests[requester] -= shares;
+        totalPendingRequest -= shares;
         // Track total returned
         totalAssetsOut += assets;
         requestsFulfilled++;
@@ -192,7 +200,7 @@ contract WithdrawalQueue is AccessControl, ReentrancyGuard, GranularPause, FIFOQ
             if (assets > address(this).balance) {
                 revert Errors.InsufficientBalance();
             }
-            payable(receiver).transfer(assets);
+            payable(receiver).sendValue(assets);
         }
 
         emit Redeem(requester, receiver, shares, assets);
@@ -200,17 +208,17 @@ contract WithdrawalQueue is AccessControl, ReentrancyGuard, GranularPause, FIFOQ
 
     /// @notice Cancel a redeem request and return funds to owner. Can only be done after the epoch has expired.
     /// @dev This function allows canceling a redemption request after the epoch delay has passed.
-    /// @dev The shares are calculated from the pending redeem request amount (stored in assets).
+    /// @dev Returns exactly the underlying shares the requester queued.
     /// @param receiver The address that will receive the returned shares. Must not be zero address.
     /// @param requester The address requesting the cancellation.
-    /// @return assets The amount of assets that were canceled (converted from shares).
+    /// @return assets The current asset value of the returned shares.
     function cancelRedeem(
         address receiver,
         address requester
     ) external onlyOwnerOrOperator(requester) nonReentrant whenNotPaused(uint16(3)) returns (uint256 assets) {
-        assets = pendingRedeemRequest(requester);
+        uint256 shares = redeemRequests[requester];
 
-        if (assets == 0) {
+        if (shares == 0) {
             revert Errors.InvalidAmount();
         }
         if (receiver == address(0)) {
@@ -219,28 +227,12 @@ contract WithdrawalQueue is AccessControl, ReentrancyGuard, GranularPause, FIFOQ
 
         _verifyEpochHasElapsed(requester);
 
-        // Convert assets back to shares using current exchange rate
-        // Note: This uses the current exchange rate, which may differ from when the request was made
-        uint256 shares = _convertAssetsToShares(assets);
+        assets = _convertSharesToAssets(shares);
 
-        // Get the total shares we have in the contract
-        uint256 contractShares = IERC20(UNDERLYING).balanceOf(address(this));
-        // Ensure we don't try to transfer more shares than we have
-        if (shares > contractShares) {
-            // If we don't have enough shares, use what we have and adjust assets accordingly
-            shares = contractShares;
-            if (VIRTUAL_PRICE == 0) {
-                assets = IERC4626(UNDERLYING).convertToAssets(shares);
-            } else {
-                assets = _convertSharesToAssets(shares);
-            }
-        }
-
-        // Update accounting - subtract the actual assets being canceled
-        redeemRequests[requester] -= assets; // underflow would revert if not enough claimable shares
-        totalPendingRequest -= assets;
-        _withdraw(requester, assets);
-        IERC20(UNDERLYING).transfer(receiver, shares);
+        redeemRequests[requester] = 0;
+        totalPendingRequest -= shares;
+        _withdraw(requester, shares);
+        IERC20(UNDERLYING).safeTransfer(receiver, shares);
 
         emit CancelRedeem(requester, receiver, shares, assets);
     }
@@ -263,11 +255,11 @@ contract WithdrawalQueue is AccessControl, ReentrancyGuard, GranularPause, FIFOQ
     }
 
     /// @notice Returns the pending redemption request amount for an owner.
-    /// @dev This returns the total assets requested for redemption, not the number of shares.
+    /// @dev Current asset value of the requester's queued shares; `redeemRequests` holds the shares.
     /// @param owner The address to check pending requests for.
     /// @return assets The amount of assets pending redemption (not shares).
     function pendingRedeemRequest(address owner) public view returns (uint256 assets) {
-        return redeemRequests[owner];
+        return _convertSharesToAssets(redeemRequests[owner]);
     }
 
     /// @notice Returns the claimable redemption request amount for an owner.
@@ -275,9 +267,12 @@ contract WithdrawalQueue is AccessControl, ReentrancyGuard, GranularPause, FIFOQ
     /// @param owner The address to check claimable requests for.
     /// @return assets The amount of assets that can be redeemed now (0 if not claimable).
     function claimableRedeemRequest(address owner) public view returns (uint256 assets) {
-        if (redeemRequests[owner] > 0 && _isWithdrawalAllowed(owner, totalBalance(), redeemRequests[owner])) {
-            return redeemRequests[owner];
-        } else {
+        uint256 shares = redeemRequests[owner];
+        if (shares == 0) {
+            return 0;
+        }
+        assets = _convertSharesToAssets(shares);
+        if (block.number < userEntries[owner].blocknum + epochLength || totalBalance() < assets) {
             return 0;
         }
     }
@@ -304,20 +299,6 @@ contract WithdrawalQueue is AccessControl, ReentrancyGuard, GranularPause, FIFOQ
         } else {
             // Fixed price mode: use virtual price
             return (shares * VIRTUAL_PRICE) / 1e18;
-        }
-    }
-
-    /// @notice Converts assets to shares based on the configured mode.
-    /// @dev Uses ERC4626 convertToShares if virtualPrice is 0, otherwise uses fixed price calculation.
-    /// @param assets The amount of assets to convert.
-    /// @return shares The equivalent number of shares.
-    function _convertAssetsToShares(uint256 assets) internal view returns (uint256 shares) {
-        if (VIRTUAL_PRICE == 0) {
-            // ERC4626 mode: use dynamic exchange rate
-            return IERC4626(UNDERLYING).convertToShares(assets);
-        } else {
-            // Fixed price mode: use virtual price
-            return (assets * 1e18) / VIRTUAL_PRICE;
         }
     }
 
