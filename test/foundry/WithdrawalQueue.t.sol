@@ -4,6 +4,7 @@ pragma solidity 0.8.20;
 import {QueueBase} from "./QueueBase.sol";
 import {Errors} from "../../contracts/v2/lib/Errors.sol";
 import {GranularPause} from "../../contracts/v2/lib/GranularPause.sol";
+import {Strings} from "@openzeppelin/contracts/utils/Strings.sol";
 
 /// @dev Properties that must hold in both modes (ERC4626 and fixed price).
 abstract contract WQProps is QueueBase {
@@ -91,15 +92,15 @@ abstract contract WQProps is QueueBase {
 
     // alice cannot redeem more than she put in, even though the queue holds bob's shares
     vm.prank(alice);
-    vm.expectRevert();
+    vm.expectRevert(Errors.InvalidAmount.selector);
     q.redeem(shA + extra, alice, alice);
 
     // carol (no request) can neither redeem nor cancel
     vm.prank(carol);
-    vm.expectRevert();
+    vm.expectRevert(Errors.InvalidAmount.selector);
     q.redeem(1, carol, carol);
     vm.prank(carol);
-    vm.expectRevert();
+    vm.expectRevert(Errors.InvalidAmount.selector);
     q.cancelRedeem(carol, carol);
 
     uint256 ethBefore = sink.balance;
@@ -109,10 +110,10 @@ abstract contract WQProps is QueueBase {
 
     // alice has nothing left: second redeem / cancel must revert and not touch bob's shares
     vm.prank(alice);
-    vm.expectRevert();
+    vm.expectRevert(Errors.InvalidAmount.selector);
     q.redeem(1, sink, alice);
     vm.prank(alice);
-    vm.expectRevert();
+    vm.expectRevert(Errors.InvalidAmount.selector);
     q.cancelRedeem(alice, alice);
 
     // bob exits in full
@@ -130,10 +131,10 @@ abstract contract WQProps is QueueBase {
     request(alice, sh);
     roll(gap);
     vm.prank(alice);
-    vm.expectRevert();
+    vm.expectRevert(Errors.TooEarly.selector);
     q.redeem(sh, alice, alice);
     vm.prank(alice);
-    vm.expectRevert();
+    vm.expectRevert(Errors.TooEarly.selector);
     q.cancelRedeem(alice, alice);
 
     // a second request resets the clock even though the first would be old enough
@@ -142,10 +143,10 @@ abstract contract WQProps is QueueBase {
     request(alice, sh2);
     roll(EPOCH - 1);
     vm.prank(alice);
-    vm.expectRevert();
+    vm.expectRevert(Errors.TooEarly.selector);
     q.redeem(sh, alice, alice);
     vm.prank(alice);
-    vm.expectRevert();
+    vm.expectRevert(Errors.TooEarly.selector);
     q.cancelRedeem(alice, alice);
 
     roll(1); // exactly epochLength after last request
@@ -249,8 +250,16 @@ abstract contract WQProps is QueueBase {
     request(carol, sh3);
     roll(EPOCH);
 
+    bytes memory notGov = bytes(
+      string.concat(
+        "AccessControl: account ",
+        Strings.toHexString(bob),
+        " is missing role ",
+        Strings.toHexString(uint256(q.GOV()), 32)
+      )
+    );
     vm.prank(bob);
-    vm.expectRevert();
+    vm.expectRevert(notGov);
     q.togglePause(id);
     q.togglePause(id); // test contract is GOV
     assertTrue(q.paused(id));
