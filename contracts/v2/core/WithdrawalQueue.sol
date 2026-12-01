@@ -74,7 +74,7 @@ contract WithdrawalQueue is AccessControl, ReentrancyGuard, GranularPause, FIFOQ
         address indexed owner,
         uint256 indexed requestId,
         address operator,
-        uint256 assets
+        uint256 shares
     );
     event Redeem(address indexed requester, address indexed receiver, uint256 shares, uint256 assets);
     event CancelRedeem(address indexed requester, address indexed receiver, uint256 shares, uint256 assets);
@@ -144,7 +144,7 @@ contract WithdrawalQueue is AccessControl, ReentrancyGuard, GranularPause, FIFOQ
         totalPendingRequest += shares;
         redeemRequests[requester] += shares;
 
-        emit RedeemRequest(requester, owner, requestId, msg.sender, _convertSharesToAssets(shares));
+        emit RedeemRequest(requester, owner, requestId, msg.sender, shares);
     }
 
     /// @notice Allows a user to redeem their vault shares.

@@ -77,6 +77,18 @@ abstract contract WQRegressionProps is QueueBase {
     assertEq(q.redeemRequests(alice), 0);
   }
 
+  // claimable is 0 until the request block plus the epoch, then the current asset value of the queued shares
+  function testFuzz_prop_P8_claimableOnlyAfterEpoch(uint256 amt, uint256 wait) public {
+    amt = bound(amt, 1e9, 50 ether);
+    uint256 sh = fund(alice, amt);
+    request(alice, sh);
+    wait = bound(wait, 0, EPOCH - 1);
+    vm.roll(block.number + wait);
+    assertEq(q.claimableRedeemRequest(alice), 0);
+    vm.roll(block.number + (EPOCH - wait));
+    assertEq(q.claimableRedeemRequest(alice), preview(sh));
+  }
+
   function _consent(address requester, address op) internal {
     vm.prank(requester);
     q.setOperator(op, true);
@@ -137,7 +149,8 @@ contract WithdrawalQueueRegressionERC4626 is WQRegressionProps {
     request(alice, shA);
     request(bob, shB);
     roll(EPOCH);
-    // any share-conversion change (e.g. a lower share price) must not move bob's shares to alice
+    // cancel returns the recorded shares and must not depend on the vault's share conversion (the old code
+    // converted assets back to shares here); a different conversion result must not move bob's shares to alice
     vm.mockCall(address(wsg), abi.encodeWithSelector(wsg.convertToShares.selector), abi.encode((shA * factor) / 100));
     vm.prank(alice);
     q.cancelRedeem(alice, alice);
