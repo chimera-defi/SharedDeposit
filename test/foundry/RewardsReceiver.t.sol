@@ -55,7 +55,7 @@ contract RewardsReceiverTest is Stack {
   function test_prop_onlyOwnerFlipsState(address who) public {
     vm.assume(who != address(this));
     vm.prank(who);
-    vm.expectRevert();
+    vm.expectRevert(bytes("Ownable: caller is not the owner"));
     rr.flipState();
     assertEq(uint256(rr.state()), 0);
     rr.flipState();
@@ -67,7 +67,7 @@ contract RewardsReceiverTest is Stack {
   function test_prop_onlyOwnerSetsFeeSplitter(address who) public {
     vm.assume(who != address(this));
     vm.prank(who);
-    vm.expectRevert();
+    vm.expectRevert(bytes("Ownable: caller is not the owner"));
     rr.setDAOFeeSplitter(who);
   }
 }

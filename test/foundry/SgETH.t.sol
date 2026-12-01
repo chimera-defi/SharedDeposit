@@ -3,6 +3,8 @@ pragma solidity 0.8.20;
 
 import {Test} from "forge-std/Test.sol";
 import {SgETH} from "../../contracts/v2/core/SgETH.sol";
+import {Errors} from "../../contracts/v2/lib/Errors.sol";
+import {Strings} from "@openzeppelin/contracts/utils/Strings.sol";
 
 contract SgETHHandler is Test {
   SgETH public sg;
@@ -59,24 +61,41 @@ contract SgETHTest is Test {
     targetContract(address(h));
   }
 
+  function _missing(address who, bytes32 role) internal pure returns (bytes memory) {
+    return
+      bytes(
+        string.concat(
+          "AccessControl: account ",
+          Strings.toHexString(who),
+          " is missing role ",
+          Strings.toHexString(uint256(role), 32)
+        )
+      );
+  }
+
   function test_prop_onlyMinterMintsAndBurns(address caller, address to, uint256 amt) public {
-    vm.assume(caller != address(h) && caller != address(this));
-    vm.startPrank(caller);
-    vm.expectRevert();
+    vm.assume(caller != address(h) && caller != address(this) && caller != address(0));
+    amt = bound(amt, 1, 1e30);
+    to = address(uint160(bound(uint160(to), 1, type(uint160).max)));
+    // fund `to` first so a burn could only fail on the role check, not on balance
+    vm.prank(address(h));
     sg.mint(to, amt);
-    vm.expectRevert();
+    vm.prank(to);
+    sg.approve(caller, amt);
+    bytes32 minterRole = sg.MINTER();
+    vm.startPrank(caller);
+    vm.expectRevert(_missing(caller, minterRole));
+    sg.mint(to, amt);
+    vm.expectRevert(_missing(caller, minterRole));
     sg.burn(to, amt);
-    vm.expectRevert();
+    vm.expectRevert(_missing(caller, minterRole));
     sg.burnFrom(to, amt);
     vm.stopPrank();
     // admin is not a minter either
-    vm.expectRevert();
+    vm.expectRevert(_missing(address(this), minterRole));
     sg.mint(to, amt);
     // minter can
-    amt = bound(amt, 1, 1e30);
-    to = address(uint160(bound(uint160(to), 1, type(uint160).max)));
     vm.startPrank(address(h));
-    sg.mint(to, amt);
     sg.burn(to, amt);
     sg.mint(to, amt);
     vm.stopPrank();
@@ -89,19 +108,21 @@ contract SgETHTest is Test {
 
   function test_prop_removedMinterLosesRights(uint256 amt) public {
     sg.removeMinter(address(h));
+    bytes memory err = _missing(address(h), sg.MINTER());
     vm.prank(address(h));
-    vm.expectRevert();
+    vm.expectRevert(err);
     sg.mint(address(1), amt);
   }
 
   function test_prop_nonAdminCannotManageMinters(address caller, address m) public {
     vm.assume(caller != address(this));
+    bytes memory err = _missing(caller, sg.DEFAULT_ADMIN_ROLE());
     vm.startPrank(caller);
-    vm.expectRevert();
+    vm.expectRevert(err);
     sg.addMinter(m);
-    vm.expectRevert();
+    vm.expectRevert(err);
     sg.removeMinter(address(h));
-    vm.expectRevert();
+    vm.expectRevert(err);
     sg.transferOwnership(caller);
     vm.stopPrank();
   }
@@ -113,7 +134,7 @@ contract SgETHTest is Test {
     assertTrue(sg.hasRole(adm, newAdmin));
     assertFalse(sg.hasRole(adm, address(this)));
     // old admin locked out
-    vm.expectRevert();
+    vm.expectRevert(_missing(address(this), adm));
     sg.addMinter(address(5));
     // new admin works
     vm.prank(newAdmin);
@@ -122,7 +143,7 @@ contract SgETHTest is Test {
   }
 
   function test_prop_addMinterZeroReverts() public {
-    vm.expectRevert();
+    vm.expectRevert(Errors.ZeroAddress.selector);
     sg.addMinter(address(0));
   }
 
