@@ -30,6 +30,10 @@ let sgEth: SgETH,
 const setup = deployments.createFixture(async hre => {
   ship = await Ship.init(hre);
   const {accounts, users} = ship;
+  // WSGETH reward cycles end on whole days (wall clock); start just after a boundary so the
+  // day-relative steps in these tests never land in the last 5% of a cycle
+  const day = 24 * 60 * 60;
+  await time.increaseTo((Math.floor((await time.latest()) / day) + 1) * day + 60);
   await deployments.fixture(["sgEth", "minter", "wsgEth", "rewardsReceiver"]);
 
   return {
