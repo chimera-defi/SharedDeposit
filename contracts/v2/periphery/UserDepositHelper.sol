@@ -3,6 +3,7 @@ pragma solidity 0.8.20;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {ISharedDeposit} from "../../interfaces/ISharedDeposit.sol";
+import {Errors} from "../lib/Errors.sol";
 
 // User referral rewards tracking contract
 // Fires events on user deposits to assits attribution of rewards
@@ -31,8 +32,16 @@ contract UserDepositHelper {
         bytes32[] memory bytesToBroadcast
     ) external payable {
         uint256 i = addrs.length;
-        if (addrs.length != amts.length || addrs.length != bytesToBroadcast.length) {
-            payable(msg.sender).transfer(msg.value);
+        if (amts.length != i || bytesToBroadcast.length != i) {
+            revert Errors.InvalidAmount();
+        }
+        // msg.value must fund the batch exactly, so the helper never holds or spends ETH it was not sent in this call
+        uint256 total;
+        for (uint256 j; j < i; ++j) {
+            total += amts[j];
+        }
+        if (total != msg.value) {
+            revert Errors.InvalidAmount();
         }
         while (i > 0) {
             unchecked {
