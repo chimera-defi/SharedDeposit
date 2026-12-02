@@ -4,7 +4,7 @@ import chai from "chai";
 import {deployments, ethers} from "hardhat";
 import Ship from "../../../utils/ship";
 import {Signature, ZeroAddress, parseEther} from "ethers";
-import {advanceTimeAndBlock} from "../../../utils/time";
+import {advanceTimeAndBlock, startAfterDayBoundary} from "../../../utils/time";
 
 const {expect} = chai;
 
@@ -14,6 +14,7 @@ let sgEth: SgETH, wsgEth: WSGETH, deployer: SignerWithAddress, alice: SignerWith
 const setup = deployments.createFixture(async hre => {
   ship = await Ship.init(hre);
   const {accounts, users} = ship;
+  await startAfterDayBoundary();
   await deployments.fixture(["sgEth", "wsgEth"]);
 
   return {
