@@ -227,7 +227,7 @@ contract SharedDepositMinterV2 is AccessControl, Pausable, ReentrancyGuard, ETH2
 
     function remainingSpaceInEpoch() external view returns (uint256) {
         // Helpful view function to gauge how much the user can send to the contract when it is near full
-        uint256 remainingShares = maxValidatorShares() - curValidatorShares;
+        uint256 remainingShares = curValidatorShares >= maxValidatorShares() ? 0 : maxValidatorShares() - curValidatorShares;
         uint256 valBeforeAdmin = (remainingShares * 1e18) / (((1 * 1e18) - (adminFee * 1e18) / costPerValidator));
         return valBeforeAdmin;
     }
