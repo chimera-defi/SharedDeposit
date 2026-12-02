@@ -69,6 +69,7 @@ contract SharedDepositMinterV2 is AccessControl, Pausable, ReentrancyGuard, ETH2
     //errors
     error AmountTooHigh();
     error NoValidators();
+    error InconsistentFeeMode();
 
     constructor(
         uint256 _numValidators,
@@ -261,6 +262,7 @@ contract SharedDepositMinterV2 is AccessControl, Pausable, ReentrancyGuard, ETH2
         if (address(_feeCalc) != address(0)) {
             (amount, fee) = _feeCalc.processWithdraw(burned, msg.sender);
             if (refundFeesOnWithdraw) {
+                if (amount < burned) revert InconsistentFeeMode();
                 // refund only fees still held; fees already withdrawn by GOV cannot be refunded
                 if (fee > adminFeeTotal) {
                     amount = amount - (fee - adminFeeTotal);
