@@ -14,6 +14,7 @@ import {deployments} from "hardhat";
 import Ship from "../../../utils/ship";
 import {MaxUint256, ZeroAddress, parseEther} from "ethers";
 import {time} from "@nomicfoundation/hardhat-network-helpers";
+import {startAfterDayBoundary} from "../../../utils/time";
 
 const {expect} = chai;
 
@@ -30,6 +31,7 @@ let sgEth: SgETH,
 const setup = deployments.createFixture(async hre => {
   ship = await Ship.init(hre);
   const {accounts, users} = ship;
+  await startAfterDayBoundary();
   await deployments.fixture(["sgEth", "minter", "wsgEth", "rewardsReceiver"]);
 
   return {

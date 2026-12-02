@@ -32,6 +32,13 @@ export async function setTime(time: number): Promise<void> {
   await advanceBlock();
 }
 
+// WSGETH reward cycles end on whole days of wall-clock time and stretch when a sync lands in a
+// cycle's last 5%; start just after a boundary so day-sized test steps give the same result at any hour
+export async function startAfterDayBoundary(): Promise<void> {
+  const day = 24 * 60 * 60;
+  await setTime((Math.floor((await getTime()) / day) + 1) * day + 60);
+}
+
 export async function getTime(): Promise<number> {
   const blockNumber = await ethers.provider.getBlockNumber();
   const block = await ethers.provider.getBlock(blockNumber);
