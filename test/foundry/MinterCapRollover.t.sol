@@ -12,7 +12,7 @@ contract FalseTransferToken is MockERC20 {
   }
 }
 
-contract C1C2Test is Stack {
+contract MinterCapRolloverTest is Stack {
   address internal user = makeAddr("user");
 
   function setUp() public {
@@ -39,7 +39,7 @@ contract C1C2Test is Stack {
     vm.deal(user, amount);
     vm.prank(user);
     minter.deposit{value: amount}();
-    uint256 expected = (32 ether - amount) * 1e18 / (1e18 - (uint256(0.1 ether) * 1e18) / 32.1 ether);
+    uint256 expected = ((32 ether - amount) * 1e18) / (1e18 - (uint256(0.1 ether) * 1e18) / 32.1 ether);
     assertEq(minter.remainingSpaceInEpoch(), expected);
   }
 
