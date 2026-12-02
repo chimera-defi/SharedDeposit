@@ -58,6 +58,64 @@ contract MinterFixesTest is Stack {
     assertEq(sgETH.totalSupply(), 0);
   }
 
+  function testRefundTinyWithdrawalRoundsFeeToZero() public {
+    _setupFee(1000, 0, true, true, false);
+    vm.prank(gov);
+    minter.toggleWithdrawRefund();
+    _deposit(10 ether);
+    uint256 feesBefore = minter.adminFeeTotal();
+    uint256 balanceBefore = user.balance;
+    vm.prank(user);
+    minter.withdraw(1);
+    assertEq(user.balance - balanceBefore, 1);
+    assertEq(minter.adminFeeTotal(), feesBefore);
+  }
+
+  function testRefundWithNoAdminFeesPaysBurned() public {
+    _setupFee(1000, 0, true, true, false);
+    vm.prank(gov);
+    minter.toggleWithdrawRefund();
+    _deposit(10 ether);
+    vm.prank(gov);
+    minter.withdrawAdminFee(0);
+    assertEq(minter.adminFeeTotal(), 0);
+    uint256 burned = 1 ether;
+    uint256 balanceBefore = user.balance;
+    vm.prank(user);
+    minter.withdraw(burned);
+    assertEq(user.balance - balanceBefore, burned);
+    assertEq(minter.adminFeeTotal(), 0);
+  }
+
+  function testRefundWithNoFeeCalcPaysBurned() public {
+    _deployStack(address(0), 10);
+    vm.prank(gov);
+    minter.toggleWithdrawRefund();
+    _deposit(10 ether);
+    uint256 burned = 1 ether;
+    uint256 balanceBefore = user.balance;
+    vm.prank(user);
+    minter.withdraw(burned);
+    assertEq(user.balance - balanceBefore, burned);
+    assertEq(minter.adminFeeTotal(), 0);
+  }
+
+  function testRefundWithEnoughAdminFeesPaysFee() public {
+    _setupFee(1000, 0, true, true, false);
+    vm.prank(gov);
+    minter.toggleWithdrawRefund();
+    _deposit(10 ether);
+    uint256 burned = 1 ether;
+    uint256 fee = 0.1 ether;
+    uint256 feesBefore = minter.adminFeeTotal();
+    assertGe(feesBefore, fee);
+    uint256 balanceBefore = user.balance;
+    vm.prank(user);
+    minter.withdraw(burned);
+    assertEq(user.balance - balanceBefore, burned + fee);
+    assertEq(minter.adminFeeTotal(), feesBefore - fee);
+  }
+
   function testBatchCannotSpendAdminFees() public {
     depositContract = address(new MockValidatorDeposit());
     _setupFee(1000, 0, false, true, false);

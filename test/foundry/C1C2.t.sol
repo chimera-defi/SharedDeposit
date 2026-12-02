@@ -26,6 +26,14 @@ contract C1C2Test is Stack {
     assertEq(minter.remainingSpaceInEpoch(), 0);
   }
 
+  function test_remainingSpaceZeroAtCap() public {
+    vm.deal(user, 32 ether);
+    vm.prank(user);
+    minter.deposit{value: 32 ether}();
+    assertEq(minter.curValidatorShares(), minter.maxValidatorShares());
+    assertEq(minter.remainingSpaceInEpoch(), 0);
+  }
+
   function testFuzz_remainingSpaceBelowCap(uint256 amount) public {
     amount = bound(amount, 1, 32 ether - 1);
     vm.deal(user, amount);
