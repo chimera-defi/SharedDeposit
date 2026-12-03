@@ -166,7 +166,7 @@ contract SharedDepositMinterV2 is AccessControl, Pausable, ReentrancyGuard, ETH2
     }
 
     function setWithdrawalCredential(bytes memory _newWithdrawalCreds) external onlyRole(NOR) {
-        // can only be called once
+        // NOR can replace this at any time; batchDepositToEth2 uses the value current at the call
         _setWithdrawalCredential(_newWithdrawalCreds);
     }
 
