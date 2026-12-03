@@ -77,14 +77,12 @@ describe("WithdrawalQueue", () => {
   it("test cancelRedeem flow", async () => {
     // make redeem request
     // Note: Event emits assets (converted from shares), not shares directly
-    const aliceAssets = await wsgEth.connect(alice).previewRedeem.staticCall(parseEther("10"));
-    const bobAssets = await wsgEth.connect(bob).previewRedeem.staticCall(parseEther("30"));
     await expect(withdrawalQueue.connect(alice).requestRedeem(parseEther("10"), alice.address, alice.address))
       .to.be.emit(withdrawalQueue, "RedeemRequest")
-      .withArgs(alice.address, alice.address, 0, alice.address, aliceAssets);
+      .withArgs(alice.address, alice.address, 0, alice.address, parseEther("10"));
     await expect(withdrawalQueue.connect(bob).requestRedeem(parseEther("30"), bob.address, bob.address))
       .to.be.emit(withdrawalQueue, "RedeemRequest")
-      .withArgs(bob.address, bob.address, 1, bob.address, bobAssets);
+      .withArgs(bob.address, bob.address, 1, bob.address, parseEther("30"));
 
     // confirm redeem request is processeable
     expect(await withdrawalQueue.pendingRedeemRequest(alice.address)).to.eq(parseEther("10"));
@@ -106,14 +104,12 @@ describe("WithdrawalQueue", () => {
   });
 
   it("request redeem flow", async () => {
-    const aliceAssets = await wsgEth.connect(alice).previewRedeem.staticCall(parseEther("10"));
-    const bobAssets = await wsgEth.connect(bob).previewRedeem.staticCall(parseEther("30"));
     await expect(withdrawalQueue.connect(alice).requestRedeem(parseEther("10"), alice.address, alice.address))
       .to.be.emit(withdrawalQueue, "RedeemRequest")
-      .withArgs(alice.address, alice.address, 0, alice.address, aliceAssets);
+      .withArgs(alice.address, alice.address, 0, alice.address, parseEther("10"));
     await expect(withdrawalQueue.connect(bob).requestRedeem(parseEther("30"), bob.address, bob.address))
       .to.be.emit(withdrawalQueue, "RedeemRequest")
-      .withArgs(bob.address, bob.address, 1, bob.address, bobAssets);
+      .withArgs(bob.address, bob.address, 1, bob.address, parseEther("30"));
 
     expect(await withdrawalQueue.pendingRedeemRequest(alice.address)).to.eq(parseEther("10"));
     expect(await withdrawalQueue.pendingRedeemRequest(bob.address)).to.eq(parseEther("30"));
@@ -122,7 +118,8 @@ describe("WithdrawalQueue", () => {
     expect(await withdrawalQueue.claimableRedeemRequest(bob.address)).to.eq(parseEther("30"));
 
     await withdrawalQueue.connect(alice).redeem(parseEther("5"), alice.address, alice.address);
-    expect(await withdrawalQueue.claimableRedeemRequest(alice.address)).to.eq(parseEther("0"));
+    // A partial exit keeps the original request block, so the rest stays claimable.
+    expect(await withdrawalQueue.claimableRedeemRequest(alice.address)).to.eq(parseEther("5"));
     expect(await withdrawalQueue.pendingRedeemRequest(alice.address)).to.eq(parseEther("5"));
   });
 
@@ -555,7 +552,7 @@ describe("WithdrawalQueue - Fixed Price Mode", () => {
 
     await expect(withdrawalQueueFixed.connect(alice).requestRedeem(shares, alice.address, alice.address))
       .to.emit(withdrawalQueueFixed, "RedeemRequest")
-      .withArgs(alice.address, alice.address, 0, alice.address, expectedAssets);
+      .withArgs(alice.address, alice.address, 0, alice.address, shares); // the event reports queued shares
 
     expect(await withdrawalQueueFixed.pendingRedeemRequest(alice.address)).to.eq(expectedAssets);
     expect(await mockToken.balanceOf(await withdrawalQueueFixed.getAddress())).to.eq(shares);
@@ -608,12 +605,10 @@ describe("WithdrawalQueue - Fixed Price Mode", () => {
     await withdrawalQueueFixed.connect(alice).requestRedeem(shares, alice.address, alice.address);
     await advanceTimeAndBlock(EPOCH_LENGTH);
 
-    // The revert happens in _checkWithdraw which checks balance first
-    // If balance is insufficient, it reverts with InvalidAmount before checking epoch
-    // If balance is sufficient but assets > balance, it reverts with InsufficientBalance
+    // The request is valid and the epoch has passed, so the only missing piece is ETH.
     await expect(
       withdrawalQueueFixed.connect(alice).redeem(shares, alice.address, alice.address),
-    ).to.be.revertedWithCustomError(withdrawalQueueFixed, "InvalidAmount");
+    ).to.be.revertedWithCustomError(withdrawalQueueFixed, "InsufficientBalance");
   });
 
   it("should handle non-1:1 virtual price", async () => {

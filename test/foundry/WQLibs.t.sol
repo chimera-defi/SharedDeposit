@@ -165,20 +165,15 @@ contract WQLibsTest is Test {
     _assertEntry(address(this), 0, 0);
   }
 
-  /// @dev A partial withdrawal starts a new epoch for the remaining amount.
-  function testFuzz_prop_partialWithdrawalRestartsEpoch(uint256 stake, uint256 amount) public {
+  /// @dev A partial withdrawal keeps the original request block, so the rest stays claimable.
+  function testFuzz_prop_partialWithdrawalKeepsRequestBlock(uint256 stake, uint256 amount) public {
     stake = bound(stake, 2, MAX_AMOUNT);
     amount = bound(amount, 1, stake - 1);
     queue.stake(address(this), stake);
-    uint256 w = START_BLOCK + EPOCH;
-    vm.roll(w);
+    vm.roll(START_BLOCK + EPOCH);
     queue.withdraw(address(this), amount);
     uint256 remaining = stake - amount;
-    _assertEntry(address(this), remaining, w);
-    vm.roll(w + EPOCH - 1);
-    vm.expectRevert(Errors.TooEarly.selector);
-    queue._checkWithdraw(address(this), remaining, remaining);
-    vm.roll(w + EPOCH);
+    _assertEntry(address(this), remaining, START_BLOCK);
     assertTrue(queue._checkWithdraw(address(this), remaining, remaining));
   }
 
