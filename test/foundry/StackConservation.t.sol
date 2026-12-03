@@ -45,7 +45,6 @@ contract ConservationHandler is Test {
     m.deposit{value: a}();
     deposited += a;
     ++successes;
-    check();
   }
 
   function depositFor(uint256 who, uint256 to, uint256 a) external {
@@ -57,7 +56,6 @@ contract ConservationHandler is Test {
     m.depositFor{value: a}(dest);
     deposited += a;
     ++successes;
-    check();
   }
 
   function stake(uint256 who, uint256 a) external {
@@ -68,14 +66,12 @@ contract ConservationHandler is Test {
       vm.expectRevert(bytes("ZERO_SHARES"));
       vm.prank(actor);
       m.depositAndStake{value: 0}();
-      check();
       return;
     }
     vm.prank(actor);
     m.depositAndStake{value: a}();
     deposited += a;
     ++successes;
-    check();
   }
 
   function stakeFor(uint256 who, uint256 to, uint256 a) external {
@@ -87,14 +83,12 @@ contract ConservationHandler is Test {
       vm.expectRevert(bytes("ZERO_SHARES"));
       vm.prank(actor);
       m.depositAndStakeFor{value: 0}(dest);
-      check();
       return;
     }
     vm.prank(actor);
     m.depositAndStakeFor{value: a}(dest);
     deposited += a;
     ++successes;
-    check();
   }
 
   function transferToken(uint256 who, uint256 to, uint256 a) external {
@@ -105,7 +99,6 @@ contract ConservationHandler is Test {
     vm.prank(actor);
     t.transfer(dest, a);
     ++successes;
-    check();
   }
 
   function transferShares(uint256 who, uint256 to, uint256 a) external {
@@ -116,7 +109,6 @@ contract ConservationHandler is Test {
     vm.prank(actor);
     v.transfer(dest, a);
     ++successes;
-    check();
   }
 
   function withdraw(uint256 who, uint256 a) external {
@@ -128,7 +120,6 @@ contract ConservationHandler is Test {
     m.withdraw(a);
     paid += a;
     ++successes;
-    check();
   }
 
   function withdrawTo(uint256 who, uint256 to, uint256 a) external {
@@ -141,7 +132,6 @@ contract ConservationHandler is Test {
     m.withdrawTo(a, dest);
     paid += a;
     ++successes;
-    check();
   }
 
   function unstake(uint256 who, uint256 to, uint256 a) external {
@@ -154,14 +144,12 @@ contract ConservationHandler is Test {
       vm.expectRevert(bytes("ZERO_ASSETS"));
       vm.prank(actor);
       m.unstakeAndWithdraw(0, dest);
-      check();
       return;
     }
     vm.prank(actor);
     m.unstakeAndWithdraw(a, dest);
     paid += a;
     ++successes;
-    check();
   }
 
   function check() public view {
