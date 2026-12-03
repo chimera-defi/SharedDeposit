@@ -28,10 +28,10 @@ import {SharedDepositMinterV2} from "./SharedDepositMinterV2.sol";
  * or as standalone for VETH2 (fixed price mode)
  * As a module extension that adds 7540 methods requestRedeem and redeem
  * Example flow ->
- * user calls requestRedeem(user, user, userShares)
+ * user calls requestRedeem(userShares, user, user)  // (shares, requester, owner)
  * user calls setOperator(admin OR protocol provided keeper, true)
  * admin can now call redeem on the users behalf if needed after epoch
- * user calls redeem(user, user, userShares) after waiting for epoch
+ * user calls redeem(userShares, user, user) after waiting for epoch  // (shares, receiver, requester)
  * Accounting:
  * Requests are tracked in underlying shares per requester. Assets are computed from shares at
  * redeem time, so a requester keeps the vault's yield (or loss) on queued shares until they exit,
