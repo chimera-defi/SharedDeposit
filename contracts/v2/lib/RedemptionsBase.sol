@@ -46,7 +46,7 @@ contract RedemptionsBase is ReentrancyGuard {
     uint256 amt = userEntries[msg.sender].amount;
     delete userEntries[msg.sender];
 
-    vEth2Token.transferFrom(address(this), msg.sender, amt);
+    vEth2Token.safeTransfer(msg.sender, amt);
   }
 
   function redeem() external nonReentrant {

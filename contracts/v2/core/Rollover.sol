@@ -34,6 +34,6 @@ contract Rollover is RedemptionsBase {
             revert ContractBalanceTooLow();
         }
 
-        NEW_TOKEN.transfer(msg.sender, amountToReturn);
+        NEW_TOKEN.safeTransfer(msg.sender, amountToReturn);
     }
 }

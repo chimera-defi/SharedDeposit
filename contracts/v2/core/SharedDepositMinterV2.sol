@@ -69,6 +69,7 @@ contract SharedDepositMinterV2 is AccessControl, Pausable, ReentrancyGuard, ETH2
     //errors
     error AmountTooHigh();
     error NoValidators();
+    error InconsistentFeeMode();
 
     constructor(
         uint256 _numValidators,
@@ -157,15 +158,15 @@ contract SharedDepositMinterV2 is AccessControl, Pausable, ReentrancyGuard, ETH2
         bytes[] calldata signatures,
         bytes32[] calldata depositDataRoots
     ) external onlyRole(NOR) {
-        if (address(this).balance < (_depositAmount * pubkeys.length)) {
-            revert AmountTooHigh(); // Not enough bal in contract to deploy all validators
+        if (address(this).balance < (_depositAmount * pubkeys.length) + adminFeeTotal) {
+            revert AmountTooHigh(); // Not enough bal in contract to deploy all validators without using admin fees
         }
         _batchDeposit(pubkeys, signatures, depositDataRoots);
         validatorsCreated = validatorsCreated + pubkeys.length;
     }
 
     function setWithdrawalCredential(bytes memory _newWithdrawalCreds) external onlyRole(NOR) {
-        // can only be called once
+        // NOR can replace this at any time; batchDepositToEth2 uses the value current at the call
         _setWithdrawalCredential(_newWithdrawalCreds);
     }
 
@@ -227,7 +228,9 @@ contract SharedDepositMinterV2 is AccessControl, Pausable, ReentrancyGuard, ETH2
 
     function remainingSpaceInEpoch() external view returns (uint256) {
         // Helpful view function to gauge how much the user can send to the contract when it is near full
-        uint256 remainingShares = maxValidatorShares() - curValidatorShares;
+        uint256 remainingShares = curValidatorShares >= maxValidatorShares()
+            ? 0
+            : maxValidatorShares() - curValidatorShares;
         uint256 valBeforeAdmin = (remainingShares * 1e18) / (((1 * 1e18) - (adminFee * 1e18) / costPerValidator));
         return valBeforeAdmin;
     }
@@ -254,11 +257,19 @@ contract SharedDepositMinterV2 is AccessControl, Pausable, ReentrancyGuard, ETH2
         curValidatorShares = newShareTotal;
     }
 
-    function _withdrawAccounting(uint256 amount) internal returns (uint256) {
+    /// @param burned sgETH burned for this withdrawal; returns the ETH to pay out
+    function _withdrawAccounting(uint256 burned) internal returns (uint256 amount) {
+        amount = burned;
         uint256 fee;
         if (address(_feeCalc) != address(0)) {
-            (amount, fee) = _feeCalc.processWithdraw(amount, msg.sender);
+            (amount, fee) = _feeCalc.processWithdraw(burned, msg.sender);
             if (refundFeesOnWithdraw) {
+                if (amount < burned) revert InconsistentFeeMode();
+                // refund only fees still held; fees already withdrawn by GOV cannot be refunded
+                if (fee > adminFeeTotal) {
+                    amount = amount - (fee - adminFeeTotal);
+                    fee = adminFeeTotal;
+                }
                 adminFeeTotal = adminFeeTotal - fee;
             } else {
                 adminFeeTotal = adminFeeTotal + fee;
@@ -268,8 +279,8 @@ contract SharedDepositMinterV2 is AccessControl, Pausable, ReentrancyGuard, ETH2
             revert AmountTooHigh();
         }
 
-        curValidatorShares = curValidatorShares - amount;
-        return amount;
+        // shares track sgETH supply, so remove what was burned, not what was paid
+        curValidatorShares = curValidatorShares - burned;
     }
 
     function _deposit(address dest) internal nonReentrant whenNotPaused returns (uint256 amt) {

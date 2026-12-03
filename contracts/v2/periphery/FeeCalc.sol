@@ -47,6 +47,8 @@ contract FeeCalc is Ownable2Step {
         if (config.chargeOnDeposit) {
             fee = (value * adminFee) / BIPS;
             amt = value - fee;
+        } else {
+            amt = value;
         }
     }
 
