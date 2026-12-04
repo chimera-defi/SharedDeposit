@@ -29,6 +29,6 @@ contract Zap {
 
     function unstakeAndWithdraw(uint256 amount) external {
         uint256 assets = wsgeth.redeem(amount, address(this), msg.sender);
-        MINTER.withdraw(assets, msg.sender);
+        MINTER.withdrawTo(assets, msg.sender);
     }
 }
