@@ -76,9 +76,9 @@ abstract contract FIFOQueue {
         if (amount == ue.amount) {
             delete userEntries[sender];
         } else {
-            ue.amount = ue.amount - amount;
-            ue.blocknum = block.number;
-            userEntries[sender] = ue;
+            // A partial exit keeps the original request block, so the rest stays claimable
+            // instead of waiting a further epoch.
+            userEntries[sender].amount = ue.amount - amount;
         }
     }
 }

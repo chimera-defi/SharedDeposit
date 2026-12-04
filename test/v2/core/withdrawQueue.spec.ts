@@ -122,7 +122,8 @@ describe("WithdrawalQueue", () => {
     expect(await withdrawalQueue.claimableRedeemRequest(bob.address)).to.eq(parseEther("30"));
 
     await withdrawalQueue.connect(alice).redeem(parseEther("5"), alice.address, alice.address);
-    expect(await withdrawalQueue.claimableRedeemRequest(alice.address)).to.eq(parseEther("0"));
+    // A partial exit keeps the original request block, so the rest stays claimable.
+    expect(await withdrawalQueue.claimableRedeemRequest(alice.address)).to.eq(parseEther("5"));
     expect(await withdrawalQueue.pendingRedeemRequest(alice.address)).to.eq(parseEther("5"));
   });
 
@@ -608,12 +609,10 @@ describe("WithdrawalQueue - Fixed Price Mode", () => {
     await withdrawalQueueFixed.connect(alice).requestRedeem(shares, alice.address, alice.address);
     await advanceTimeAndBlock(EPOCH_LENGTH);
 
-    // The revert happens in _checkWithdraw which checks balance first
-    // If balance is insufficient, it reverts with InvalidAmount before checking epoch
-    // If balance is sufficient but assets > balance, it reverts with InsufficientBalance
+    // The request is valid and the epoch has passed, so the only missing piece is ETH.
     await expect(
       withdrawalQueueFixed.connect(alice).redeem(shares, alice.address, alice.address),
-    ).to.be.revertedWithCustomError(withdrawalQueueFixed, "InvalidAmount");
+    ).to.be.revertedWithCustomError(withdrawalQueueFixed, "InsufficientBalance");
   });
 
   it("should handle non-1:1 virtual price", async () => {
